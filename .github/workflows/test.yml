@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Homebrew/actions/setup-homebrew@ac9dd0a253d1692608ed2b53a3ab20ff2fdb41ba # main
