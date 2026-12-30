@@ -1,15 +1,46 @@
 class Osprey < Formula
-  desc "Diagnostics launcher for the Osprey UniFi PTZ controller"
+  desc "ONVIF/RTSP controller and CLI for supported Ubiquiti PTZ cameras"
   homepage "https://github.com/grayslawson/osprey"
-  version "0.9.0b3"
-  url "https://github.com/grayslawson/osprey/archive/refs/tags/v0.9.0b3.tar.gz"
-  sha256 "d9b31b1c3d2f39a0eae000eaf6a1ed3a18954c2b99e08a3c480866e5fc2c38ef"
+  url "https://github.com/grayslawson/osprey/archive/refs/tags/v0.9.0b8.tar.gz"
+  version "0.9.0b8"
+  sha256 "acad025ae962bb17e70f77327e7f08295b2616cef604705f38d978559ac94aa7"
   license "MIT"
-  def install
-    bin.install "scripts/osprey"
-    bin.install "scripts/osprey-doctor.sh"
+  head "https://github.com/grayslawson/osprey.git", branch: "main"
+
+  livecheck do
+    url :stable
+    regex(/^v?(\d+(?:\.\d+)+(?:(?:a|b|rc)\d+)?)$/i)
+    strategy :github_releases
   end
+
+  depends_on "python@3.13"
+
+  def install
+    libexec.install "VERSION", "src", "pyunifiwire", "scripts"
+
+    (bin/"osprey").write <<~SH
+      #!/bin/sh
+      set -eu
+      export PYTHONPATH="#{libexec}/src:#{libexec}/pyunifiwire/src${PYTHONPATH:+:$PYTHONPATH}"
+      exec "#{formula_opt_bin("python@3.13")}/python3.13" -m osprey "$@"
+    SH
+
+    (bin/"osprey-doctor").write <<~SH
+      #!/bin/sh
+      set -eu
+      export PATH="#{formula_opt_bin("python@3.13")}:$PATH"
+      exec "#{libexec}/scripts/osprey-doctor.sh" "$@"
+    SH
+
+    chmod 0755, bin/"osprey", bin/"osprey-doctor"
+  end
+
   test do
-    assert_match "Usage: osprey", shell_output("#{bin}/osprey --help")
+    if build.head?
+      assert_match(/\A\d+\.\d+\.\d+/, shell_output("#{bin}/osprey version").strip)
+    else
+      assert_equal version.to_s, shell_output("#{bin}/osprey version").strip
+    end
+    assert_match "usage: osprey", shell_output("#{bin}/osprey --help")
   end
 end

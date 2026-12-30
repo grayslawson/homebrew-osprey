@@ -1,0 +1,38 @@
+name: Test formulae
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Homebrew/actions/setup-homebrew@ac9dd0a253d1692608ed2b53a3ab20ff2fdb41ba # main
+      - name: Check Ruby and shell syntax
+        run: |
+          set -euo pipefail
+          for f in Formula/*.rb; do
+            ruby -c "$f"
+          done
+          for s in scripts/*.sh; do
+            bash -n "$s"
+          done
+      - name: Lint and audit formulae
+        run: |
+          set -euo pipefail
+          tap_dir="$(brew --repository)/Library/Taps/grayslawson/homebrew-osprey"
+          mkdir -p "$(dirname "$tap_dir")"
+          rm -rf "$tap_dir"
+          ln -s "$GITHUB_WORKSPACE" "$tap_dir"
+          brew style Formula/*.rb
+          for f in Formula/*.rb; do
+            name="$(basename "$f" .rb)"
+            brew audit --strict --formula "grayslawson/osprey/${name}"
+          done
