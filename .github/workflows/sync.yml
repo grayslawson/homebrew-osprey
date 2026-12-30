@@ -78,7 +78,7 @@ jobs:
 
           if [ "${STABLE_ADVANCED:-false}" = "true" ] && [ -n "${STABLE_VERSION:-}" ]; then
             tap_tag="v${STABLE_VERSION}"
-            if ! printf '%s' "$tap_tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$'; then
+            if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$' <<< "$tap_tag"; then
               echo "Refusing unexpected tap tag: ${tap_tag}" >&2
               exit 1
             fi

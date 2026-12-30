@@ -31,7 +31,7 @@ jobs:
           mkdir -p "$(dirname "$tap_dir")"
           rm -rf "$tap_dir"
           ln -s "$GITHUB_WORKSPACE" "$tap_dir"
-          brew style grayslawson/osprey
+          brew style Formula/*.rb
           for f in Formula/*.rb; do
             name="$(basename "$f" .rb)"
             brew audit --strict --formula "grayslawson/osprey/${name}"

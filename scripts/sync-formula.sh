@@ -102,13 +102,13 @@ content = f'''class Osprey < Formula
       #!/bin/sh
       set -eu
       export PYTHONPATH="#{{libexec}}/src:#{{libexec}}/pyunifiwire/src${{PYTHONPATH:+:$PYTHONPATH}}"
-      exec "#{{Formula["python@3.13"].opt_bin}}/python3.13" -m osprey "$@"
+      exec "#{{formula_opt_bin("python@3.13")}}/python3.13" -m osprey "$@"
     SH
 
     (bin/"osprey-doctor").write <<~SH
       #!/bin/sh
       set -eu
-      export PATH="#{{Formula["python@3.13"].opt_bin}}:$PATH"
+      export PATH="#{{formula_opt_bin("python@3.13")}}:$PATH"
       exec "#{{libexec}}/scripts/osprey-doctor.sh" "$@"
     SH
 
@@ -159,13 +159,13 @@ content = f'''class OspreyNightly < Formula
       #!/bin/sh
       set -eu
       export PYTHONPATH="#{{libexec}}/src:#{{libexec}}/pyunifiwire/src${{PYTHONPATH:+:$PYTHONPATH}}"
-      exec "#{{Formula["python@3.13"].opt_bin}}/python3.13" -m osprey "$@"
+      exec "#{{formula_opt_bin("python@3.13")}}/python3.13" -m osprey "$@"
     SH
 
     (bin/"osprey-doctor").write <<~SH
       #!/bin/sh
       set -eu
-      export PATH="#{{Formula["python@3.13"].opt_bin}}:$PATH"
+      export PATH="#{{formula_opt_bin("python@3.13")}}:$PATH"
       exec "#{{libexec}}/scripts/osprey-doctor.sh" "$@"
     SH
 
