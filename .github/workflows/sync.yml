@@ -1,90 +1,93 @@
-name: Sync the formula
+name: Sync formulae
 
-# The tap points at a published release.  A pre-release is never picked up:
-# `releases/latest` skips them, so the tap only moves on a final release.
+# Keeps Formula/osprey.rb pointed at the latest final release (falling back to
+# the newest beta/rc while /releases/latest returns 404) and maintains
+# Formula/osprey-nightly.rb once immutable nightly-YYYYMMDD releases exist.
 on:
   schedule:
     - cron: "41 5 * * *"
   workflow_dispatch:
     inputs:
       version:
-        description: Release version to point the formula at (defaults to the latest final release)
+        description: Explicit version for Formula/osprey.rb (e.g. 0.9.0b8 or 1.0.0)
         required: false
         type: string
+      channel:
+        description: Release channel lookup for Formula/osprey.rb
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - stable
+          - beta
+  repository_dispatch:
+    types:
+      - osprey-release
+      - osprey-nightly
 
 permissions:
   contents: write
+
+concurrency:
+  group: sync-formulae
+  cancel-in-progress: false
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The upstream checkout is ignored by the tap's .gitignore, so it
-      # cannot end up in the tap itself.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: grayslawson/osprey
-          path: upstream
-          ref: main
-          persist-credentials: false
-      - name: Find the latest release
-        id: release
+          fetch-depth: 0
+      - name: Sync stable and nightly formulae
+        id: sync
         env:
-          INPUT_VERSION: ${{ inputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version || github.event.client_payload.version || '' }}
+          CHANNEL: ${{ inputs.channel || 'auto' }}
+          SYNC_MODE: ${{ github.event_name == 'repository_dispatch' && github.event.action == 'osprey-nightly' && 'nightly' || 'all' }}
+        run: ./scripts/sync-formula.sh
+      - name: Commit formula updates and tag stable advances
+        env:
+          STABLE_VERSION: ${{ steps.sync.outputs.stable_version }}
+          STABLE_ADVANCED: ${{ steps.sync.outputs.stable_advanced }}
+          STABLE_CHANGED: ${{ steps.sync.outputs.stable_changed }}
+          NIGHTLY_VERSION: ${{ steps.sync.outputs.nightly_version }}
+          NIGHTLY_CHANGED: ${{ steps.sync.outputs.nightly_changed }}
         run: |
           set -euo pipefail
-          if [ -n "${INPUT_VERSION:-}" ]; then
-            version="${INPUT_VERSION#v}"
-            case "$version" in
-              ''|*[!0-9A-Za-z.+-]*) echo "Invalid version: $INPUT_VERSION" >&2; exit 1 ;;
-            esac
-            if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$'; then
-              echo "Version must match X.Y.Z[aN|bN|rcN]: $INPUT_VERSION" >&2
+          git add Formula/
+          if git diff --cached --quiet; then
+            echo 'Formulae are already up to date.'
+          else
+            if [ "${STABLE_CHANGED:-false}" = "true" ] && [ "${NIGHTLY_CHANGED:-false}" = "true" ]; then
+              msg="chore: point osprey at ${STABLE_VERSION} and osprey-nightly at ${NIGHTLY_VERSION}"
+            elif [ "${STABLE_CHANGED:-false}" = "true" ]; then
+              msg="chore: point the formula at ${STABLE_VERSION}"
+            elif [ "${NIGHTLY_CHANGED:-false}" = "true" ]; then
+              msg="chore: point osprey-nightly at ${NIGHTLY_VERSION}"
+            else
+              msg="chore: sync formulae"
+            fi
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "$msg"
+            git push
+          fi
+
+          if [ "${STABLE_ADVANCED:-false}" = "true" ] && [ -n "${STABLE_VERSION:-}" ]; then
+            tap_tag="v${STABLE_VERSION}"
+            if ! printf '%s' "$tap_tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$'; then
+              echo "Refusing unexpected tap tag: ${tap_tag}" >&2
               exit 1
             fi
-            echo "version=$version" >> "$GITHUB_OUTPUT"
-            exit 0
+            if git ls-remote --exit-code --tags origin "refs/tags/${tap_tag}" >/dev/null 2>&1; then
+              echo "Tag ${tap_tag} already exists on origin; skipping."
+            else
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git tag -a "$tap_tag" -m "osprey ${STABLE_VERSION}"
+              git push origin "refs/tags/${tap_tag}"
+            fi
           fi
-          resp="$(curl -sSL -w '\n%{http_code}' \
-            -H 'Accept: application/vnd.github+json' \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            'https://api.github.com/repos/grayslawson/osprey/releases/latest')"
-          code="${resp##*$'\n'}"
-          body="${resp%$'\n'*}"
-          if [ "$code" = "404" ]; then
-            echo 'No final release yet; the tap stays where it is.' >&2
-            exit 0
-          fi
-          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
-            echo "GitHub API returned HTTP $code" >&2
-            exit 1
-          fi
-          tag="$(printf '%s' "$body" | python3 -c 'import json,sys; r=json.load(sys.stdin); print("" if r.get("draft") or r.get("prerelease") else r.get("tag_name", ""))')"
-          if [ -z "$tag" ]; then
-            echo 'No final release yet; the tap stays where it is.' >&2
-            exit 0
-          fi
-          version="${tag#v}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Point the formula at the release
-        if: steps.release.outputs.version != ''
-        env:
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
-        run: upstream/scripts/sync-homebrew-tap.sh upstream . "$RELEASE_VERSION"
-      - name: Commit the formula
-        if: steps.release.outputs.version != ''
-        env:
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          set -euo pipefail
-          git add -A
-          if git diff --cached --quiet; then
-            echo 'The formula is already up to date.'
-            exit 0
-          fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "chore: point the formula at ${RELEASE_VERSION}"
-          git push
