@@ -72,11 +72,17 @@ download_and_hash() {
 render_stable_formula() {
   local version="$1" tag="$2" checksum="$3" out_file="$4"
   local url="https://github.com/${UPSTREAM_REPO}/archive/refs/tags/${tag}.tar.gz"
-  python3 - "$version" "$url" "$checksum" "$UPSTREAM_REPO" "$out_file" <<'PY'
+  local has_nightly="${5:-0}"
+  python3 - "$version" "$url" "$checksum" "$UPSTREAM_REPO" "$out_file" "$has_nightly" <<'PY'
 import sys
 from pathlib import Path
 
-version, url, checksum, repo, out_file = sys.argv[1:6]
+version, url, checksum, repo, out_file, has_nightly = sys.argv[1:7]
+conflict_line = (
+    '\n  conflicts_with "osprey-nightly", because: "both install osprey and osprey-doctor binaries"'
+    if has_nightly == "1"
+    else ""
+)
 content = f'''class Osprey < Formula
   desc "ONVIF/RTSP controller and CLI for supported Ubiquiti PTZ cameras"
   homepage "https://github.com/{repo}"
@@ -92,8 +98,7 @@ content = f'''class Osprey < Formula
     strategy :github_releases
   end
 
-  depends_on "python@3.13"
-  conflicts_with "osprey-nightly", because: "both install osprey and osprey-doctor binaries"
+  depends_on "python@3.13"{conflict_line}
 
   def install
     libexec.install "VERSION", "src", "pyunifiwire", "scripts"
@@ -335,8 +340,12 @@ sync_stable() {
   local old_version checksum rendered
   old_version="$(extract_formula_version "$target" || true)"
   checksum="$(download_and_hash "$tag")"
-  rendered="${tmp_dir}/osprey.rb"
-  render_stable_formula "$version" "$tag" "$checksum" "$rendered"
+  local rendered="${tmp_dir}/osprey.rb"
+  local has_nightly=0
+  if [ -f "${TAP_DIR}/Formula/osprey-nightly.rb" ]; then
+    has_nightly=1
+  fi
+  render_stable_formula "$version" "$tag" "$checksum" "$rendered" "$has_nightly"
 
   emit_output "stable_tag" "$tag"
   emit_output "stable_version" "$version"
@@ -397,10 +406,10 @@ sync_nightly() {
   fi
 }
 
-if [ "$SYNC_MODE" = "all" ] || [ "$SYNC_MODE" = "stable" ]; then
-  sync_stable
-fi
-
 if [ "$SYNC_MODE" = "all" ] || [ "$SYNC_MODE" = "nightly" ]; then
   sync_nightly
+fi
+
+if [ "$SYNC_MODE" = "all" ] || [ "$SYNC_MODE" = "stable" ]; then
+  sync_stable
 fi

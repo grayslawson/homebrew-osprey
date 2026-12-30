@@ -14,7 +14,6 @@ class Osprey < Formula
   end
 
   depends_on "python@3.13"
-  conflicts_with "osprey-nightly", because: "both install osprey and osprey-doctor binaries"
 
   def install
     libexec.install "VERSION", "src", "pyunifiwire", "scripts"
